@@ -1,0 +1,55 @@
+name: Check public feeds
+on:
+  schedule:
+    - cron: '7,27,47 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: her-record-feed-checks
+  cancel-in-progress: false
+jobs:
+  update:
+    if: github.repository == 'Ayyushh12/her-record-feed-checks'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Request scheduled refresh and verify saved timestamps
+        env:
+          SITE: https://her-record-india.ayush-meena-8967.chatgpt.site
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --max-time 45 --retry 2 "$SITE/api/refresh" > refresh.json
+          jq '{status,added,lastAttempt,lastSuccess}' refresh.json
+          curl --fail --silent --show-error --max-time 20 --retry 2 "$SITE/api/meta" > meta.json
+          python3 - <<'PY'
+          import datetime as dt, json
+          meta = json.load(open("meta.json"))
+          refresh = json.load(open("refresh.json"))
+          now = dt.datetime.now(dt.timezone.utc)
+          last = refresh.get('lastSuccess')
+          assert last and any(s.get('ok') == last for s in meta['health']), 'No successful write read back'
+          fresh = sum(1 for s in meta['health'] if s.get('ok') and not s.get('error') and (now-dt.datetime.fromisoformat(s['ok'].replace('Z', '+00:00'))).total_seconds() < 3600)
+          count = len(meta['health'])
+          total = int(meta['count'])
+          india = sum(int(m['india']) for m in meta['monthly'])
+          assert total > 0 and total >= india >= 0
+          assert fresh > 0, 'All feeds unavailable'
+          if fresh != count:
+              print('::warning::Some publishers did not respond. See the live sources page.')
+          day = now.astimezone(dt.timezone(dt.timedelta(hours=5,minutes=30))).date().isoformat()
+          line = f"{day},{total},{india},{fresh},{count}"
+          print(line)
+          open('today.csv','w').write(line+'\n')
+          PY
+      - name: Record one public coverage measurement per day
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          file="repos/$GITHUB_REPOSITORY/contents/coverage.csv"
+          gh api "$file" > previous.json
+          jq -r .content previous.json | base64 --decode > coverage.csv
+          if grep -q "^$(cut -d, -f1 today.csv)," coverage.csv; then exit 0; fi
+          cat today.csv >> coverage.csv
+          gh api --method PUT "$file" -f sha="$(jq -r .sha previous.json)" -f message="Record daily archive coverage" -f content="$(base64 -w0 coverage.csv)" --silent
