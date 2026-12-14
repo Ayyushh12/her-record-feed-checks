@@ -1,8 +1,8 @@
-# Her Record feed checks
+# Awaaz Archive feed checks
 
-This is the scheduled refresh job for [Her Record](https://her-record-india.ayush-meena-8967.chatgpt.site). It requests a check of the reporting feeds and reads back public timestamps. Actual processing, filtering, deduplication and database updates run on the hosted site. There are no reader details or private accounts in this repository.
+This job asks [Awaaz Archive](https://her-record-india.ayush-meena-8967.chatgpt.site) to check its reporting feeds, then verifies the saved timestamps. The site filters and deduplicates reports before writing to its database. This repository holds only the workflow and public coverage counts.
 
-The schedule requests a run every 20 minutes. GitHub can delay scheduled runs. The server also checks for overdue refreshes on visits and suppresses requests within 15 minutes of the previous check.
+The schedule requests a run at 06, 26 and 46 minutes past each UTC hour. [GitHub can delay or drop scheduled runs](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule). The server also checks for overdue refreshes on visits and suppresses requests within 15 minutes of the previous check.
 
 ## Coverage history
 
