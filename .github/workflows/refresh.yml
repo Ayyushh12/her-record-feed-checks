@@ -1,7 +1,10 @@
 name: Check public feeds
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/refresh.yml']
   schedule:
-    - cron: '7,27,47 * * * *'
+    - cron: '16-59/20 * * * *'
   workflow_dispatch:
 permissions:
   contents: write
@@ -20,15 +23,20 @@ jobs:
         run: |
           set -euo pipefail
           curl --fail --silent --show-error --max-time 45 --retry 2 "$SITE/api/refresh" > refresh.json
-          jq '{status,added,lastAttempt,lastSuccess}' refresh.json
+          jq '{status,added,lastAttempt,lastSuccess,commission}' refresh.json
           curl --fail --silent --show-error --max-time 20 --retry 2 "$SITE/api/meta" > meta.json
+          curl --fail --silent --show-error --max-time 20 --retry 2 "$SITE/api/commission" > commission.json
           python3 - <<'PY'
           import datetime as dt, json
           meta = json.load(open("meta.json"))
+          commission = json.load(open("commission.json"))
           refresh = json.load(open("refresh.json"))
           now = dt.datetime.now(dt.timezone.utc)
+          last_verified = max((int(v['verified']) for v in commission.values()), default=0)
+          if now.timestamp() - last_verified / 1000 > 86400:
+              print('::warning::No verified NCW release in the past 24 hours. Check the portal.')
           last = refresh.get('lastSuccess')
-          assert last and any(s.get('ok') == last for s in meta['health']), 'No successful write read back'
+          assert last and any(s.get('ok') and s['ok'] >= last for s in meta['health']), 'No successful write read back'
           fresh = sum(1 for s in meta['health'] if s.get('ok') and not s.get('error') and (now-dt.datetime.fromisoformat(s['ok'].replace('Z', '+00:00'))).total_seconds() < 3600)
           count = len(meta['health'])
           total = int(meta['count'])
